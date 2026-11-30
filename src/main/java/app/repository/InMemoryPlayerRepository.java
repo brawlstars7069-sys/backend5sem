@@ -54,6 +54,17 @@ public class InMemoryPlayerRepository implements PlayerRepository {
     }
 
     @Override
+    public Optional<Player> findByNickname(String nickname) {
+        if (nickname == null) {
+            return Optional.empty();
+        }
+        String normalized = nickname.trim();
+        return players.values().stream()
+                .filter(p -> normalized.equalsIgnoreCase(p.getNickname()))
+                .findFirst();
+    }
+
+    @Override
     public boolean deleteById(Long id) {
         if (id == null) {
             return false;

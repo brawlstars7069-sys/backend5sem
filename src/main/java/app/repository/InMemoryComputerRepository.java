@@ -54,6 +54,17 @@ public class InMemoryComputerRepository implements ComputerRepository {
     }
 
     @Override
+    public Optional<Computer> findByIpAddress(String ipAddress) {
+        if (ipAddress == null || ipAddress.isBlank()) {
+            return Optional.empty();
+        }
+        String normalized = ipAddress.trim();
+        return computers.values().stream()
+                .filter(c -> normalized.equals(c.getIpAddress()))
+                .findFirst();
+    }
+
+    @Override
     public boolean deleteById(Long id) {
         if (id == null) {
             return false;

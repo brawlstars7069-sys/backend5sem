@@ -45,6 +45,12 @@ public class JpaPlayerRepository implements PlayerRepository {
     }
 
     @Override
+    public Optional<Player> findByNickname(String nickname) {
+        if (nickname == null) return Optional.empty();
+        return jpaRepo.findByNicknameIgnoreCase(nickname.trim());
+    }
+
+    @Override
     public boolean deleteById(Long id) {
         if (id == null || !jpaRepo.existsById(id)) return false;
         jpaRepo.deleteById(id);

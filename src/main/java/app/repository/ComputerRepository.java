@@ -11,6 +11,7 @@ public interface ComputerRepository {
     List<Computer> findAll();
     List<Computer> findAllWithPlayer();
     Optional<Computer> findByName(String name);
+    Optional<Computer> findByIpAddress(String ipAddress);
     boolean deleteById(Long id);
     void clear();
 }

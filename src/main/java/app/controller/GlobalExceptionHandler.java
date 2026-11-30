@@ -1,9 +1,11 @@
 package app.controller;
 
-import app.domain.Exceptions.ConflictException;
-import app.domain.Exceptions.NotFoundException;
-import app.domain.Exceptions.ValidationException;
+import app.domain.ConflictException;
+import app.domain.NotFoundException;
+import app.domain.ValidationException;
 import app.dto.ErrorResponse;
+import org.springframework.dao.ConcurrencyFailureException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
@@ -41,6 +43,16 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ConflictException.class)
     public ResponseEntity<ErrorResponse> handleConflict(ConflictException ex) {
         ErrorResponse body = new ErrorResponse(HttpStatus.CONFLICT.value(), "Conflict", ex.getMessage());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
+    }
+
+    @ExceptionHandler({DataIntegrityViolationException.class, ConcurrencyFailureException.class})
+    public ResponseEntity<ErrorResponse> handleDatabaseConflict(RuntimeException ex) {
+        ErrorResponse body = new ErrorResponse(
+                HttpStatus.CONFLICT.value(),
+                "Conflict",
+                "Конфликт уникальности или конкурентного изменения данных"
+        );
         return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
     }
 

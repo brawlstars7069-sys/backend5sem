@@ -1,8 +1,8 @@
 package app.service;
 
-import app.domain.Exceptions.ConflictException;
-import app.domain.Exceptions.NotFoundException;
-import app.domain.Exceptions.ValidationException;
+import app.domain.ConflictException;
+import app.domain.NotFoundException;
+import app.domain.ValidationException;
 import app.domain.Model.ComputerStatus;
 import app.domain.Model.ComputerType;
 import app.domain.Model.PlayerType;
@@ -314,6 +314,25 @@ class ClubServiceTest {
             service.createPlayer("Gamer1", "+79991112233", PlayerType.REGULAR);
             ConflictException ex = assertThrows(ConflictException.class,
                     () -> service.createPlayer("Gamer2", "+79991112233", PlayerType.VIP));
+            assertTrue(ex.getMessage().contains("уже зарегистрирован"));
+        }
+
+        @Test
+        @DisplayName("Создание игрока с дублирующимся никнеймом выбрасывает ConflictException")
+        void createPlayer_duplicateNickname_shouldThrowConflictException() {
+            service.createPlayer("Gamer1", "+79991112233", PlayerType.REGULAR);
+            ConflictException ex = assertThrows(ConflictException.class,
+                    () -> service.createPlayer("Gamer1", "+79994445566", PlayerType.VIP));
+            assertTrue(ex.getMessage().contains("уже зарегистрирован"));
+        }
+
+        @Test
+        @DisplayName("Обновление игрока с дублирующимся никнеймом выбрасывает ConflictException")
+        void updatePlayer_duplicateNickname_shouldThrowConflictException() {
+            service.createPlayer("Gamer1", "+79991112233", PlayerType.REGULAR);
+            PlayerResponse p2 = service.createPlayer("Gamer2", "+79994445566", PlayerType.REGULAR);
+            ConflictException ex = assertThrows(ConflictException.class,
+                    () -> service.updatePlayer(p2.id(), "Gamer1", "+79994445566", PlayerType.REGULAR));
             assertTrue(ex.getMessage().contains("уже зарегистрирован"));
         }
 

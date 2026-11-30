@@ -266,4 +266,17 @@ class ClubApiTest {
         mockMvc.perform(delete("/api/players/" + player.id()))
                 .andExpect(status().isNoContent());
     }
+
+    @Test
+    @DisplayName("8. Конфликт уникальности никнейма игрока возвращает 409 Conflict, а не 500")
+    void testDuplicateNicknameReturns409() throws Exception {
+        clubService.createPlayer("UniqueNick", "+79991112200", PlayerType.REGULAR);
+
+        PlayerDto duplicateNickDto = new PlayerDto("UniqueNick", "+79991112299", PlayerType.VIP);
+        mockMvc.perform(post("/api/players")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(duplicateNickDto)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409));
+    }
 }

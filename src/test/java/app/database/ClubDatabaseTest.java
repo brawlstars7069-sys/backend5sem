@@ -1,7 +1,7 @@
 package app.database;
 
-import app.domain.Exceptions.ConflictException;
-import app.domain.Exceptions.NotFoundException;
+import app.domain.ConflictException;
+import app.domain.NotFoundException;
 import app.domain.Model.Computer;
 import app.domain.Model.ComputerStatus;
 import app.domain.Model.ComputerType;
@@ -10,6 +10,7 @@ import app.domain.Model.PlayerType;
 import app.dto.ComputerResponse;
 import app.dto.PlayerResponse;
 import app.repository.ComputerRepository;
+import app.repository.JpaPlayerRepository;
 import app.repository.PlayerRepository;
 import app.service.ClubService;
 import jakarta.persistence.EntityManager;
@@ -20,12 +21,17 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -57,8 +63,40 @@ class ClubDatabaseTest {
     private SessionFactory sessionFactory;
     private Statistics statistics;
 
+    @TestConfiguration
+    static class RollbackTestConfig {
+        static volatile boolean failOnPlayerSave = false;
+
+        @Bean
+        static BeanPostProcessor playerRepoProxyPostProcessor() {
+            return new BeanPostProcessor() {
+                @Override
+                public Object postProcessAfterInitialization(Object bean, String beanName) {
+                    if (bean instanceof JpaPlayerRepository target) {
+                        return Proxy.newProxyInstance(
+                                PlayerRepository.class.getClassLoader(),
+                                new Class<?>[]{PlayerRepository.class},
+                                (proxy, method, args) -> {
+                                    if (failOnPlayerSave && "save".equals(method.getName())) {
+                                        throw new RuntimeException("Simulated DB failure mid-transaction");
+                                    }
+                                    try {
+                                        return method.invoke(target, args);
+                                    } catch (InvocationTargetException e) {
+                                        throw e.getTargetException();
+                                    }
+                                }
+                        );
+                    }
+                    return bean;
+                }
+            };
+        }
+    }
+
     @BeforeEach
     void cleanUp() {
+        RollbackTestConfig.failOnPlayerSave = false;
         sessionFactory = entityManagerFactory.unwrap(SessionFactory.class);
         statistics = sessionFactory.getStatistics();
         statistics.setStatisticsEnabled(true);
@@ -133,27 +171,33 @@ class ClubDatabaseTest {
     }
 
     @Test
-    @DisplayName("4. Атомарность и полный откат транзакции при ошибке (All-or-Nothing)")
+    @DisplayName("4. Атомарность и полный откат транзакции при ошибке в середине операции (All-or-Nothing)")
     void testTransactionalRollback_whenErrorOccurs_noChangesPersisted() {
         ComputerResponse fromPc = clubService.createComputer("TX-FROM", ComputerType.STANDARD, 100.0);
-        ComputerResponse toPc = clubService.createComputer("TX-TO-VIP", ComputerType.VIP, 300.0);
+        ComputerResponse toPc = clubService.createComputer("TX-TO", ComputerType.STANDARD, 120.0);
         PlayerResponse regular = clubService.createPlayer("RegularBob", "+79993334455", PlayerType.REGULAR);
 
         clubService.occupyComputer(fromPc.id(), regular.id());
         assertEquals(ComputerStatus.OCCUPIED, clubService.getComputer(fromPc.id()).status());
 
-        // REGULAR игрок пытается пересесть на VIP компьютер — ошибка прав доступа
-        assertThrows(ConflictException.class, () ->
-                clubService.transferComputer(fromPc.id(), toPc.id(), regular.id())
-        );
+        // Имитируем сбой БД при сохранении третьего участника транзакции (после того, как fromPc и toPc уже изменены и сохранены).
+        // Без @Transactional изменения fromPc (AVAILABLE) и toPc (OCCUPIED) остались бы в БД.
+        RollbackTestConfig.failOnPlayerSave = true;
+        try {
+            assertThrows(RuntimeException.class, () ->
+                    clubService.transferComputer(fromPc.id(), toPc.id(), regular.id())
+            );
+        } finally {
+            RollbackTestConfig.failOnPlayerSave = false;
+        }
 
-        // Проверяем состояние в БД: транзакция откатилась, fromPc остался занят, toPc остался свободен
+        // Проверяем состояние в БД: транзакция целиком откатилась, fromPc остался OCCUPIED, toPc остался AVAILABLE
         ComputerResponse fromAfter = clubService.getComputer(fromPc.id());
         ComputerResponse toAfter = clubService.getComputer(toPc.id());
 
         assertEquals(ComputerStatus.OCCUPIED, fromAfter.status(), "Исходный ПК должен остаться OCCUPIED после отката");
         assertEquals(regular.id(), fromAfter.occupiedByPlayerId());
-        assertEquals(ComputerStatus.AVAILABLE, toAfter.status(), "Целевой ПК должен остаться AVAILABLE");
+        assertEquals(ComputerStatus.AVAILABLE, toAfter.status(), "Целевой ПК должен остаться AVAILABLE после отката");
         assertNull(toAfter.occupiedByPlayerId());
     }
 

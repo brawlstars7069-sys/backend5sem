@@ -45,6 +45,12 @@ public class JpaComputerRepository implements ComputerRepository {
     }
 
     @Override
+    public Optional<Computer> findByIpAddress(String ipAddress) {
+        if (ipAddress == null || ipAddress.isBlank()) return Optional.empty();
+        return jpaRepo.findByIpAddress(ipAddress.trim());
+    }
+
+    @Override
     public boolean deleteById(Long id) {
         if (id == null || !jpaRepo.existsById(id)) return false;
         jpaRepo.deleteById(id);

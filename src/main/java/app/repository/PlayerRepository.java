@@ -11,6 +11,7 @@ public interface PlayerRepository {
     List<Player> findAll();
     List<Player> findAllWithComputers();
     Optional<Player> findByPhone(String phone);
+    Optional<Player> findByNickname(String nickname);
     boolean deleteById(Long id);
     void clear();
 }

@@ -11,6 +11,7 @@ import java.util.Optional;
 @Repository
 public interface SpringDataComputerRepository extends JpaRepository<Computer, Long> {
     Optional<Computer> findByNameIgnoreCase(String name);
+    Optional<Computer> findByIpAddress(String ipAddress);
 
     @Query("SELECT c FROM Computer c LEFT JOIN FETCH c.occupiedBy")
     List<Computer> findAllWithPlayer();
