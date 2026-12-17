@@ -1,7 +1,7 @@
 package app.dto;
 
-import app.domain.Model.Player;
-import app.domain.Model.PlayerType;
+import app.domain.Player;
+import app.domain.PlayerType;
 
 import java.util.Collections;
 import java.util.List;
@@ -12,6 +12,8 @@ public record PlayerResponse(
         String nickname,
         String phone,
         PlayerType type,
+        Long ownerId,
+        String ownerUsername,
         Set<Long> occupiedComputerIds,
         List<ComputerSummary> occupiedComputers,
         int maxComputers,
@@ -28,6 +30,8 @@ public record PlayerResponse(
                 player.getNickname(),
                 player.getPhone(),
                 player.getType(),
+                player.getOwnerId(),
+                player.getOwnerUsername(),
                 Set.copyOf(player.getOccupiedComputerIds()),
                 comps,
                 player.getMaxComputers(),

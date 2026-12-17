@@ -1,14 +1,12 @@
 package app.repository;
 
-import app.domain.Model.Computer;
-import org.springframework.context.annotation.Primary;
+import app.domain.Computer;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
 import java.util.Optional;
 
 @Repository
-@Primary
 public class JpaComputerRepository implements ComputerRepository {
 
     private final SpringDataComputerRepository jpaRepo;
@@ -29,6 +27,18 @@ public class JpaComputerRepository implements ComputerRepository {
     }
 
     @Override
+    public Optional<Computer> findByIdWithPlayer(Long id) {
+        if (id == null) return Optional.empty();
+        return jpaRepo.findByIdWithPlayer(id);
+    }
+
+    @Override
+    public Optional<Computer> findByIdForUpdate(Long id) {
+        if (id == null) return Optional.empty();
+        return jpaRepo.findByIdForUpdate(id);
+    }
+
+    @Override
     public List<Computer> findAll() {
         return jpaRepo.findAll();
     }
@@ -39,15 +49,26 @@ public class JpaComputerRepository implements ComputerRepository {
     }
 
     @Override
+    public List<Computer> findByOccupiedById(Long playerId) {
+        if (playerId == null) return List.of();
+        return jpaRepo.findByOccupiedById(playerId);
+    }
+
+    @Override
     public Optional<Computer> findByName(String name) {
         if (name == null) return Optional.empty();
-        return jpaRepo.findByNameIgnoreCase(name.trim());
+        return jpaRepo.findFirstByNameIgnoreCase(name.trim());
     }
 
     @Override
     public Optional<Computer> findByIpAddress(String ipAddress) {
         if (ipAddress == null || ipAddress.isBlank()) return Optional.empty();
         return jpaRepo.findByIpAddress(ipAddress.trim());
+    }
+
+    @Override
+    public long count() {
+        return jpaRepo.count();
     }
 
     @Override
@@ -59,6 +80,6 @@ public class JpaComputerRepository implements ComputerRepository {
 
     @Override
     public void clear() {
-        jpaRepo.deleteAll();
+        jpaRepo.deleteAllInBatch();
     }
 }

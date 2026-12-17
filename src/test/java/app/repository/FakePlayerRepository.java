@@ -1,16 +1,15 @@
 package app.repository;
 
-import app.domain.Model.Player;
-import org.springframework.stereotype.Repository;
+import app.domain.Player;
 
-import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
-@Repository
-public class InMemoryPlayerRepository implements PlayerRepository {
+public class FakePlayerRepository implements PlayerRepository {
 
     private final Map<Long, Player> players = new HashMap<>();
     private long nextId = 1;
@@ -26,15 +25,25 @@ public class InMemoryPlayerRepository implements PlayerRepository {
 
     @Override
     public Optional<Player> findById(Long id) {
-        if (id == null) {
-            return Optional.empty();
-        }
+        if (id == null) return Optional.empty();
         return Optional.ofNullable(players.get(id));
     }
 
     @Override
+    public Optional<Player> findByIdWithDetails(Long id) {
+        return findById(id);
+    }
+
+    @Override
+    public Optional<Player> findByIdForUpdate(Long id) {
+        return findById(id);
+    }
+
+    @Override
     public List<Player> findAll() {
-        return new ArrayList<>(players.values());
+        return players.values().stream()
+                .sorted(Comparator.comparing(Player::getId))
+                .toList();
     }
 
     @Override
@@ -43,10 +52,17 @@ public class InMemoryPlayerRepository implements PlayerRepository {
     }
 
     @Override
+    public List<Player> findAllByOwnerIdWithComputers(Long ownerId) {
+        if (ownerId == null) return List.of();
+        return players.values().stream()
+                .filter(p -> Objects.equals(p.getOwnerId(), ownerId))
+                .sorted(Comparator.comparing(Player::getId))
+                .toList();
+    }
+
+    @Override
     public Optional<Player> findByPhone(String phone) {
-        if (phone == null) {
-            return Optional.empty();
-        }
+        if (phone == null) return Optional.empty();
         String normalized = phone.trim();
         return players.values().stream()
                 .filter(p -> normalized.equalsIgnoreCase(p.getPhone()))
@@ -55,9 +71,7 @@ public class InMemoryPlayerRepository implements PlayerRepository {
 
     @Override
     public Optional<Player> findByNickname(String nickname) {
-        if (nickname == null) {
-            return Optional.empty();
-        }
+        if (nickname == null) return Optional.empty();
         String normalized = nickname.trim();
         return players.values().stream()
                 .filter(p -> normalized.equalsIgnoreCase(p.getNickname()))
@@ -65,10 +79,13 @@ public class InMemoryPlayerRepository implements PlayerRepository {
     }
 
     @Override
+    public long count() {
+        return players.size();
+    }
+
+    @Override
     public boolean deleteById(Long id) {
-        if (id == null) {
-            return false;
-        }
+        if (id == null) return false;
         return players.remove(id) != null;
     }
 

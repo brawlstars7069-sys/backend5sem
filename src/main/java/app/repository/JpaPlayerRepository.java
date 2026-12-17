@@ -1,14 +1,12 @@
 package app.repository;
 
-import app.domain.Model.Player;
-import org.springframework.context.annotation.Primary;
+import app.domain.Player;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
 import java.util.Optional;
 
 @Repository
-@Primary
 public class JpaPlayerRepository implements PlayerRepository {
 
     private final SpringDataPlayerRepository jpaRepo;
@@ -29,6 +27,18 @@ public class JpaPlayerRepository implements PlayerRepository {
     }
 
     @Override
+    public Optional<Player> findByIdWithDetails(Long id) {
+        if (id == null) return Optional.empty();
+        return jpaRepo.findByIdWithDetails(id);
+    }
+
+    @Override
+    public Optional<Player> findByIdForUpdate(Long id) {
+        if (id == null) return Optional.empty();
+        return jpaRepo.findByIdForUpdate(id);
+    }
+
+    @Override
     public List<Player> findAll() {
         return jpaRepo.findAll();
     }
@@ -36,6 +46,12 @@ public class JpaPlayerRepository implements PlayerRepository {
     @Override
     public List<Player> findAllWithComputers() {
         return jpaRepo.findAllWithComputers();
+    }
+
+    @Override
+    public List<Player> findAllByOwnerIdWithComputers(Long ownerId) {
+        if (ownerId == null) return List.of();
+        return jpaRepo.findAllByOwnerIdWithComputers(ownerId);
     }
 
     @Override
@@ -47,7 +63,12 @@ public class JpaPlayerRepository implements PlayerRepository {
     @Override
     public Optional<Player> findByNickname(String nickname) {
         if (nickname == null) return Optional.empty();
-        return jpaRepo.findByNicknameIgnoreCase(nickname.trim());
+        return jpaRepo.findFirstByNicknameIgnoreCase(nickname.trim());
+    }
+
+    @Override
+    public long count() {
+        return jpaRepo.count();
     }
 
     @Override
@@ -59,6 +80,6 @@ public class JpaPlayerRepository implements PlayerRepository {
 
     @Override
     public void clear() {
-        jpaRepo.deleteAll();
+        jpaRepo.deleteAllInBatch();
     }
 }

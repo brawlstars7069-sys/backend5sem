@@ -1,8 +1,8 @@
 package app.dto;
 
-import app.domain.Model.Computer;
-import app.domain.Model.ComputerStatus;
-import app.domain.Model.ComputerType;
+import app.domain.Computer;
+import app.domain.ComputerStatus;
+import app.domain.ComputerType;
 
 public record ComputerSummary(
         Long id,

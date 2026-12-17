@@ -15,6 +15,8 @@ public class RootController {
                 "status", "ONLINE",
                 "endpoints", Map.of(
                         "ping", "/ping",
+                        "auth", "/api/auth",
+                        "admin", "/api/admin",
                         "computers", "/api/computers",
                         "players", "/api/players"
                 )
