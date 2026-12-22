@@ -1,5 +1,7 @@
 # Компьютерный клуб «Zombie Playa» — Backend
 
+[![CI](https://github.com/brawlstars7069-sys/backend5sem/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/brawlstars7069-sys/backend5sem/actions/workflows/ci.yml)
+
 **ФИО:** Пакалов Максим Александрович  
 **Группа:** Б9124-02.03.01МО  
 **Предметная область:** Компьютерный клуб «Zombie Playa»
@@ -32,25 +34,61 @@ HTTP API компьютерного клуба «Zombie Playa» на Spring Boot
 
 ---
 
-## Запуск
+## Требования к окружению
 
-### 1. PostgreSQL 18
-```bash
-docker compose up -d
-```
+Для запуска собранного приложения:
+- **Java 21** (JRE или JDK 21+)
+- **PostgreSQL 18** (локально или через Docker / Docker Compose)
 
-### 2. Тесты
-```bash
-mvn clean test
-```
+Дополнительно для сборки из исходного кода и запуска всех тестов:
+- **Maven 3.9+**
+- **Docker** (для запуска интеграционных тестов с Testcontainers PostgreSQL 18)
 
-### 3. Запуск сервиса
-```bash
-mvn spring-boot:run
-```
+---
 
-### 4. Проверка API через curl
-```bash
-chmod +x requests.sh
-./requests.sh
-```
+## Запуск приложения из собранного JAR-файла
+
+1. Запустите PostgreSQL 18 (например, с помощью `docker-compose.yml` из репозитория):
+   ```bash
+   docker compose up -d
+   ```
+   По умолчанию приложение подключается к базе `jdbc:postgresql://localhost:5432/zombie_playa` под пользователем `postgres` с паролем `postgres`.
+
+2. Скачайте готовый исполняемый JAR-файл (`zombie-playa-1.0-SNAPSHOT.jar`) из артефакта `zombie-playa-jar` в GitHub Actions или соберите его локально:
+   ```bash
+   mvn clean package -DskipTests
+   ```
+
+3. Запустите приложение:
+   ```bash
+   java -jar target/zombie-playa-1.0-SNAPSHOT.jar
+   ```
+   При необходимости параметры подключения к БД задаются через переменные окружения:
+   ```bash
+   SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/zombie_playa \
+   SPRING_DATASOURCE_USERNAME=postgres \
+   SPRING_DATASOURCE_PASSWORD=postgres \
+   java -jar target/zombie-playa-1.0-SNAPSHOT.jar
+   ```
+   При первом запуске Flyway автоматически применит все миграции (`V1`–`V3`).
+
+4. Проверьте работу API (сервис слушает порт `8080`):
+   ```bash
+   curl http://localhost:8080/ping
+   chmod +x requests.sh
+   ./requests.sh
+   ```
+
+---
+
+## Тестирование и CI/CD
+
+- Юнит-тесты (без запуска Spring-контекста и Docker):
+  ```bash
+  mvn test
+  ```
+- Полная проверка (компиляция, юнит-тесты, интеграционные тесты с PostgreSQL 18 в Testcontainers и сборка JAR):
+  ```bash
+  mvn verify
+  ```
+- Конфигурация GitHub Actions хранится в `.github/workflows/ci.yml` и запускается при `push` и `pull_request` в ветку `main`.

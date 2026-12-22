@@ -19,6 +19,7 @@ import app.repository.PlayerRepository;
 import app.repository.UserRepository;
 import app.service.AuthService;
 import app.service.ClubService;
+import app.support.AbstractPostgresIT;
 import jakarta.persistence.EntityManagerFactory;
 import org.flywaydb.core.Flyway;
 import org.hibernate.SessionFactory;
@@ -61,8 +62,8 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest
 @ActiveProfiles("test")
 @TestPropertySource(locations = "classpath:application-test.properties")
-@DisplayName("Интеграционные тесты БД, миграций, транзакций, N+1 и конкурентного доступа")
-class ClubDatabaseTest {
+@DisplayName("Интеграционные тесты БД, миграций, транзакций, N+1 и конкурентного доступа (PostgreSQL 18)")
+class ClubDatabaseIT extends AbstractPostgresIT {
 
     @Autowired
     private ClubService clubService;
@@ -274,61 +275,84 @@ class ClubDatabaseTest {
     @Test
     @DisplayName("6. Обновление БД с V2 до V3 сохраняет накопленные данные и связывает их с владельцем")
     void testFlywayUpgradeV2ToV3_preservesExistingDataAndAssignsOwner() throws Exception {
-        String dbUrl = "jdbc:h2:mem:upgrade_test_" + UUID.randomUUID().toString().replace("-", "")
-                + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
+        String schema = "upgrade_test_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        String jdbcUrl = POSTGRES.getJdbcUrl();
+        String dbUser = POSTGRES.getUsername();
+        String dbPass = POSTGRES.getPassword();
 
-        // 1. Применяем только V1 и V2 (состояние системы до Задания 4)
-        Flyway flywayV2 = Flyway.configure()
-                .dataSource(dbUrl, "sa", "")
-                .locations("classpath:db/migration")
-                .target("2")
-                .load();
-        flywayV2.migrate();
-
-        // 2. Наполняем БД "старыми" данными (игроки и занятый компьютер без таблицы users и owner_id)
-        try (Connection conn = DriverManager.getConnection(dbUrl, "sa", "");
+        try (Connection conn = DriverManager.getConnection(jdbcUrl, dbUser, dbPass);
              Statement st = conn.createStatement()) {
-            st.executeUpdate("INSERT INTO players (nickname, phone, type, balance) VALUES ('LegacyGamer', '+79990001111', 'VIP', 500.0)");
-            st.executeUpdate("INSERT INTO computers (name, type, hourly_rate, status, occupied_by_player_id, ip_address, specs) " +
-                    "VALUES ('LEGACY-PC', 'VIP', 250.0, 'OCCUPIED', (SELECT id FROM players WHERE nickname = 'LegacyGamer'), '10.0.0.1', 'RTX 4090')");
+            st.execute("CREATE SCHEMA " + schema);
         }
 
-        // 3. Обновляем схему до последней версии (применяется V3)
-        Flyway flywayLatest = Flyway.configure()
-                .dataSource(dbUrl, "sa", "")
-                .locations("classpath:db/migration")
-                .load();
-        flywayLatest.migrate();
+        try {
+            // 1. Применяем только V1 и V2 (состояние системы до Задания 4)
+            Flyway flywayV2 = Flyway.configure()
+                    .dataSource(jdbcUrl, dbUser, dbPass)
+                    .schemas(schema)
+                    .defaultSchema(schema)
+                    .locations("classpath:db/migration")
+                    .target("2")
+                    .load();
+            flywayV2.migrate();
 
-        // 4. Проверяем, что данные сохранились, админ создан, а старый игрок привязан к админу
-        try (Connection conn = DriverManager.getConnection(dbUrl, "sa", "")) {
-            Long adminId;
-            String adminHash;
-            try (PreparedStatement ps = conn.prepareStatement("SELECT id, password_hash, role FROM users WHERE username = 'admin'");
-                 ResultSet rs = ps.executeQuery()) {
-                assertTrue(rs.next(), "После V3 должна существовать учётная запись admin");
-                adminId = rs.getLong("id");
-                adminHash = rs.getString("password_hash");
-                assertEquals("ADMIN", rs.getString("role"));
-                assertTrue(passwordEncoder.matches("admin123", adminHash), "Пароль admin по умолчанию должен совпадать с хешем BCrypt");
+            // 2. Наполняем БД "старыми" данными (игроки и занятый компьютер без таблицы users и owner_id)
+            try (Connection conn = DriverManager.getConnection(jdbcUrl, dbUser, dbPass);
+                 Statement st = conn.createStatement()) {
+                st.execute("SET search_path TO " + schema);
+                st.executeUpdate("INSERT INTO players (nickname, phone, type, balance) VALUES ('LegacyGamer', '+79990001111', 'VIP', 500.0)");
+                st.executeUpdate("INSERT INTO computers (name, type, hourly_rate, status, occupied_by_player_id, ip_address, specs) " +
+                        "VALUES ('LEGACY-PC', 'VIP', 250.0, 'OCCUPIED', (SELECT id FROM players WHERE nickname = 'LegacyGamer'), '10.0.0.1', 'RTX 4090')");
             }
 
-            try (PreparedStatement ps = conn.prepareStatement(
-                    "SELECT nickname, phone, type, balance, owner_id FROM players WHERE nickname = 'LegacyGamer'");
-                 ResultSet rs = ps.executeQuery()) {
-                assertTrue(rs.next(), "Ранее созданный игрок должен сохраниться после миграции V3");
-                assertEquals("+79990001111", rs.getString("phone"));
-                assertEquals("VIP", rs.getString("type"));
-                assertEquals(500.0, rs.getDouble("balance"));
-                assertEquals(adminId, rs.getLong("owner_id"));
-            }
+            // 3. Обновляем схему до последней версии (применяется V3)
+            Flyway flywayLatest = Flyway.configure()
+                    .dataSource(jdbcUrl, dbUser, dbPass)
+                    .schemas(schema)
+                    .defaultSchema(schema)
+                    .locations("classpath:db/migration")
+                    .load();
+            flywayLatest.migrate();
 
-            try (PreparedStatement ps = conn.prepareStatement(
-                    "SELECT name, status, occupied_by_player_id FROM computers WHERE name = 'LEGACY-PC'");
-                 ResultSet rs = ps.executeQuery()) {
-                assertTrue(rs.next(), "Ранее созданный компьютер должен сохраниться после миграции V3");
-                assertEquals("OCCUPIED", rs.getString("status"));
-                assertTrue(rs.getLong("occupied_by_player_id") > 0);
+            // 4. Проверяем, что данные сохранились, админ создан, а старый игрок привязан к админу
+            try (Connection conn = DriverManager.getConnection(jdbcUrl, dbUser, dbPass)) {
+                try (Statement st = conn.createStatement()) {
+                    st.execute("SET search_path TO " + schema);
+                }
+
+                Long adminId;
+                String adminHash;
+                try (PreparedStatement ps = conn.prepareStatement("SELECT id, password_hash, role FROM users WHERE username = 'admin'");
+                     ResultSet rs = ps.executeQuery()) {
+                    assertTrue(rs.next(), "После V3 должна существовать учётная запись admin");
+                    adminId = rs.getLong("id");
+                    adminHash = rs.getString("password_hash");
+                    assertEquals("ADMIN", rs.getString("role"));
+                    assertTrue(passwordEncoder.matches("admin123", adminHash), "Пароль admin по умолчанию должен совпадать с хешем BCrypt");
+                }
+
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "SELECT nickname, phone, type, balance, owner_id FROM players WHERE nickname = 'LegacyGamer'");
+                     ResultSet rs = ps.executeQuery()) {
+                    assertTrue(rs.next(), "Ранее созданный игрок должен сохраниться после миграции V3");
+                    assertEquals("+79990001111", rs.getString("phone"));
+                    assertEquals("VIP", rs.getString("type"));
+                    assertEquals(500.0, rs.getDouble("balance"));
+                    assertEquals(adminId, rs.getLong("owner_id"));
+                }
+
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "SELECT name, status, occupied_by_player_id FROM computers WHERE name = 'LEGACY-PC'");
+                     ResultSet rs = ps.executeQuery()) {
+                    assertTrue(rs.next(), "Ранее созданный компьютер должен сохраниться после миграции V3");
+                    assertEquals("OCCUPIED", rs.getString("status"));
+                    assertTrue(rs.getLong("occupied_by_player_id") > 0);
+                }
+            }
+        } finally {
+            try (Connection conn = DriverManager.getConnection(jdbcUrl, dbUser, dbPass);
+                 Statement st = conn.createStatement()) {
+                st.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
             }
         }
     }

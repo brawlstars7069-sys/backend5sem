@@ -16,6 +16,7 @@ import app.repository.ComputerRepository;
 import app.repository.PlayerRepository;
 import app.repository.UserRepository;
 import app.service.ClubService;
+import app.support.AbstractPostgresIT;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -41,8 +42,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @TestPropertySource(locations = "classpath:application-test.properties")
-@DisplayName("Сквозное тестирование HTTP API и управления доступом (Spring Security + MockMvc)")
-class ClubApiTest {
+@DisplayName("Сквозное тестирование HTTP API и управления доступом (Spring Security + MockMvc + PostgreSQL 18)")
+class ClubApiIT extends AbstractPostgresIT {
 
     @Autowired
     private MockMvc mockMvc;
