@@ -63,7 +63,7 @@ class ClubServiceTest {
             assertNotNull(created.id());
             assertEquals("PC-01", created.name());
             assertEquals(ComputerType.STANDARD, created.type());
-            assertEquals(120.0, created.hourlyRate());
+            assertEquals(999.0, created.hourlyRate()); // намеренно сломанный тест для проверки падения CI
             assertEquals(ComputerStatus.AVAILABLE, created.status());
             assertNull(created.occupiedByPlayerId());
 
