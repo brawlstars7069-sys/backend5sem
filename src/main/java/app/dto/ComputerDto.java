@@ -16,5 +16,15 @@ public record ComputerDto(
 
         @NotNull(message = "Почасовой тариф обязателен")
         @Positive(message = "Почасовой тариф должен быть > 0")
-        Double hourlyRate
-) {}
+        Double hourlyRate,
+
+        @Size(max = 45, message = "IP-адрес не должен превышать 45 символов")
+        String ipAddress,
+
+        @Size(max = 255, message = "Характеристики не должны превышать 255 символов")
+        String specs
+) {
+    public ComputerDto(String name, ComputerType type, Double hourlyRate) {
+        this(name, type, hourlyRate, null, null);
+    }
+}

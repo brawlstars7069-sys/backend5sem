@@ -10,6 +10,7 @@ public interface UserRepository {
     Optional<UserAccount> findById(Long id);
     Optional<UserAccount> findByUsername(String username);
     List<UserAccount> findAll();
+    List<UserAccount> findAllAdminsForUpdate();
     long count();
     boolean deleteById(Long id);
     void clear();

@@ -6,6 +6,7 @@ import app.domain.ComputerType;
 import app.domain.ConflictException;
 import app.domain.ForbiddenException;
 import app.domain.NotFoundException;
+import app.domain.Player;
 import app.domain.PlayerType;
 import app.domain.UserAccount;
 import app.domain.UserRole;
@@ -99,14 +100,21 @@ class ClubServiceTest {
         }
 
         @Test
-        @DisplayName("Обновление параметров компьютера")
+        @DisplayName("Обновление параметров компьютера, включая IP-адрес и характеристики")
         void updateComputer_shouldUpdateFields() {
-            ComputerResponse pc = service.createComputer("PC-01", ComputerType.STANDARD, 100.0, admin);
-            ComputerResponse updated = service.updateComputer(pc.id(), "PC-01-PRO", ComputerType.VIP, 250.0, admin);
+            ComputerResponse pc = service.createComputer("PC-01", ComputerType.STANDARD, 100.0,
+                    "192.168.1.10", "RTX 4060, 144Hz", admin);
+            assertEquals("192.168.1.10", pc.ipAddress());
+            assertEquals("RTX 4060, 144Hz", pc.specs());
+
+            ComputerResponse updated = service.updateComputer(pc.id(), "PC-01-PRO", ComputerType.VIP, 250.0,
+                    "192.168.1.20", "RTX 4090, 240Hz", admin);
 
             assertEquals("PC-01-PRO", updated.name());
             assertEquals(ComputerType.VIP, updated.type());
             assertEquals(250.0, updated.hourlyRate());
+            assertEquals("192.168.1.20", updated.ipAddress());
+            assertEquals("RTX 4090, 240Hz", updated.specs());
         }
 
         @Test
@@ -301,6 +309,33 @@ class ClubServiceTest {
             ConflictException ex = assertThrows(ConflictException.class,
                     () -> service.createComputer("pc-01", ComputerType.VIP, 200.0, admin));
             assertTrue(ex.getMessage().contains("уже существует"));
+        }
+
+        @Test
+        @DisplayName("Дубликат IP-адреса при создании или обновлении компьютера выбрасывает ConflictException")
+        void computer_duplicateIpAddress_shouldThrowConflictException() {
+            ComputerResponse pc1 = service.createComputer("PC-01", ComputerType.STANDARD, 100.0, "10.0.0.1", "Spec 1", admin);
+            ComputerResponse pc2 = service.createComputer("PC-02", ComputerType.STANDARD, 100.0, "10.0.0.2", "Spec 2", admin);
+
+            assertThrows(ConflictException.class,
+                    () -> service.createComputer("PC-03", ComputerType.STANDARD, 100.0, "10.0.0.1", "Spec 3", admin));
+            assertThrows(ConflictException.class,
+                    () -> service.updateComputer(pc2.id(), "PC-02", ComputerType.STANDARD, 100.0, "10.0.0.1", "Spec 2", admin));
+
+            // Сохранение того же IP-адреса для того же компьютера разрешено
+            assertDoesNotThrow(() ->
+                    service.updateComputer(pc1.id(), "PC-01", ComputerType.STANDARD, 120.0, "10.0.0.1", "Upgraded", admin));
+        }
+
+        @Test
+        @DisplayName("Слишком длинный IP-адрес или характеристики выбрасывают ValidationException")
+        void computer_invalidIpOrSpecsLength_shouldThrowValidationException() {
+            String tooLongIp = "1".repeat(46);
+            String tooLongSpecs = "S".repeat(256);
+            assertThrows(ValidationException.class,
+                    () -> service.createComputer("PC-LONG-IP", ComputerType.STANDARD, 100.0, tooLongIp, "ok", admin));
+            assertThrows(ValidationException.class,
+                    () -> service.createComputer("PC-LONG-SPEC", ComputerType.STANDARD, 100.0, "10.0.0.9", tooLongSpecs, admin));
         }
 
         @Test
@@ -775,6 +810,33 @@ class ClubServiceTest {
             // Администратор может принудительно освободить любой компьютер
             ComputerResponse releasedByAdmin = service.releaseComputer(pc1.id(), admin);
             assertEquals(ComputerStatus.AVAILABLE, releasedByAdmin.status());
+        }
+
+        @Test
+        @DisplayName("Ранее созданный профиль игрока без владельца (owner=null) закрыт для USER и доступен ADMIN с перепривязкой")
+        void legacyPlayerWithoutOwner_onlyAccessibleToAdminUntilAssigned() {
+            Player legacy = playerRepository.save(new Player(null, "LegacyHero", "+79990001234", PlayerType.REGULAR, null));
+            ComputerResponse pc = service.createComputer("PC-LEG", ComputerType.STANDARD, 100.0, admin);
+
+            // Обычный пользователь не видит и не может управлять профилем без владельца
+            assertTrue(service.getPlayers(null, null, null, alice).isEmpty());
+            assertThrows(ForbiddenException.class, () -> service.getPlayer(legacy.getId(), alice));
+            assertThrows(ForbiddenException.class, () -> service.updatePlayer(legacy.getId(), "Stolen", "+79990001234", PlayerType.REGULAR, alice));
+            assertThrows(ForbiddenException.class, () -> service.deletePlayer(legacy.getId(), alice));
+            assertThrows(ForbiddenException.class, () -> service.occupyComputer(pc.id(), legacy.getId(), alice));
+
+            // Администратор видит профиль и может привязать его к Alice
+            PlayerResponse seenByAdmin = service.getPlayer(legacy.getId(), admin);
+            assertNull(seenByAdmin.ownerId());
+
+            PlayerResponse assigned = service.updatePlayer(
+                    legacy.getId(), "LegacyHero", "+79990001234", PlayerType.REGULAR, alice.userId(), admin);
+            assertEquals(alice.userId(), assigned.ownerId());
+            assertEquals("alice", assigned.ownerUsername());
+
+            // После привязки Alice получает доступ, а Bob — по-прежнему нет
+            assertEquals("LegacyHero", service.getPlayer(legacy.getId(), alice).nickname());
+            assertThrows(ForbiddenException.class, () -> service.getPlayer(legacy.getId(), bob));
         }
     }
 }

@@ -45,14 +45,18 @@ public class ComputerController {
     @ResponseStatus(HttpStatus.CREATED)
     public ComputerResponse createComputer(@Valid @RequestBody ComputerDto dto,
                                            @AuthenticationPrincipal ClubUserDetails principal) {
-        return clubService.createComputer(dto.name(), dto.type(), dto.hourlyRate(), principal.toActor());
+        return clubService.createComputer(
+                dto.name(), dto.type(), dto.hourlyRate(), dto.ipAddress(), dto.specs(), principal.toActor()
+        );
     }
 
     @PutMapping("/{id}")
     public ComputerResponse updateComputer(@PathVariable Long id,
                                            @Valid @RequestBody ComputerDto dto,
                                            @AuthenticationPrincipal ClubUserDetails principal) {
-        return clubService.updateComputer(id, dto.name(), dto.type(), dto.hourlyRate(), principal.toActor());
+        return clubService.updateComputer(
+                id, dto.name(), dto.type(), dto.hourlyRate(), dto.ipAddress(), dto.specs(), principal.toActor()
+        );
     }
 
     @DeleteMapping("/{id}")

@@ -3,6 +3,7 @@ package app.controller;
 import app.domain.Actor;
 import app.domain.ComputerStatus;
 import app.domain.ComputerType;
+import app.domain.Player;
 import app.domain.PlayerType;
 import app.domain.UserAccount;
 import app.domain.UserRole;
@@ -76,18 +77,13 @@ class ClubApiTest {
         tx.execute(status -> {
             computerRepository.clear();
             playerRepository.clear();
-            for (UserAccount u : userRepository.findAll()) {
-                if (!"admin".equals(u.getUsername())) {
-                    userRepository.deleteById(u.getId());
-                }
-            }
+            userRepository.clear();
             return null;
         });
 
-        UserAccount admin = userRepository.findByUsername("admin")
-                .orElseGet(() -> userRepository.save(
-                        new UserAccount(null, "admin", passwordEncoder.encode("admin123"), UserRole.ADMIN)
-                ));
+        UserAccount admin = userRepository.save(
+                new UserAccount(null, "admin", passwordEncoder.encode("admin123"), UserRole.ADMIN)
+        );
         adminActor = admin.toActor();
     }
 
@@ -498,5 +494,69 @@ class ClubApiTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(new PlayerDto(tooLongNick, "+79990009999", PlayerType.REGULAR))))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("7. Задание и редактирование IP-адреса и характеристик ПК, плюс управление старыми профилями без владельца")
+    void testComputerIpSpecsAndLegacyPlayerReassignment() throws Exception {
+        ComputerDto createDto = new ComputerDto(
+                "PC-HW-1", ComputerType.VIP, 250.0, "192.168.10.11", "RTX 4090, 240Hz, Core i9");
+        String createdJson = mockMvc.perform(post("/api/computers")
+                        .with(httpBasic("admin", "admin123"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(createDto)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.ipAddress").value("192.168.10.11"))
+                .andExpect(jsonPath("$.specs").value("RTX 4090, 240Hz, Core i9"))
+                .andReturn().getResponse().getContentAsString();
+        Long pcId = objectMapper.readTree(createdJson).get("id").asLong();
+
+        // Редактирование IP-адреса и характеристик
+        ComputerDto updateDto = new ComputerDto(
+                "PC-HW-1", ComputerType.VIP, 280.0, "192.168.10.22", "RTX 5090, 360Hz, Ryzen 9");
+        mockMvc.perform(put("/api/computers/" + pcId)
+                        .with(httpBasic("admin", "admin123"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(updateDto)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ipAddress").value("192.168.10.22"))
+                .andExpect(jsonPath("$.specs").value("RTX 5090, 360Hz, Ryzen 9"));
+
+        // Дубликат IP-адреса -> 409 Conflict
+        mockMvc.perform(post("/api/computers")
+                        .with(httpBasic("admin", "admin123"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new ComputerDto("PC-HW-2", ComputerType.STANDARD, 120.0, "192.168.10.22", "Spec"))))
+                .andExpect(status().isConflict());
+
+        // Слишком длинный IP-адрес -> 400 Bad Request
+        mockMvc.perform(post("/api/computers")
+                        .with(httpBasic("admin", "admin123"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new ComputerDto("PC-HW-3", ComputerType.STANDARD, 120.0, "1".repeat(50), "Spec"))))
+                .andExpect(status().isBadRequest());
+
+        // Старый профиль без владельца (owner_id = NULL) закрыт для обычного пользователя, но доступен админу для привязки
+        registerUser("alice", "alice123");
+        Long aliceId = userRepository.findByUsername("alice").orElseThrow().getId();
+        Player legacy = playerRepository.save(new Player(null, "OldLegend", "+79995550099", PlayerType.REGULAR, null));
+
+        mockMvc.perform(get("/api/players/" + legacy.getId()).with(httpBasic("alice", "alice123")))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(put("/api/players/" + legacy.getId())
+                        .with(httpBasic("admin", "admin123"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new PlayerDto("OldLegend", "+79995550099", PlayerType.REGULAR, aliceId))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ownerId").value(aliceId))
+                .andExpect(jsonPath("$.ownerUsername").value("alice"));
+
+        mockMvc.perform(get("/api/players/" + legacy.getId()).with(httpBasic("alice", "alice123")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nickname").value("OldLegend"));
     }
 }

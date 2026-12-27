@@ -1,6 +1,7 @@
 package app.repository;
 
 import app.domain.UserAccount;
+import app.domain.UserRole;
 
 import java.util.Comparator;
 import java.util.HashMap;
@@ -41,6 +42,14 @@ public class FakeUserRepository implements UserRepository {
     @Override
     public List<UserAccount> findAll() {
         return users.values().stream()
+                .sorted(Comparator.comparing(UserAccount::getId))
+                .toList();
+    }
+
+    @Override
+    public List<UserAccount> findAllAdminsForUpdate() {
+        return users.values().stream()
+                .filter(u -> u.getRole() == UserRole.ADMIN)
                 .sorted(Comparator.comparing(UserAccount::getId))
                 .toList();
     }

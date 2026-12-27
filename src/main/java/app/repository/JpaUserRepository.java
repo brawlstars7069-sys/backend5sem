@@ -39,6 +39,11 @@ public class JpaUserRepository implements UserRepository {
     }
 
     @Override
+    public List<UserAccount> findAllAdminsForUpdate() {
+        return jpaRepo.findAllAdminsForUpdate();
+    }
+
+    @Override
     public long count() {
         return jpaRepo.count();
     }

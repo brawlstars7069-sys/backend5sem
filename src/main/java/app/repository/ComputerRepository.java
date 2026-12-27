@@ -1,6 +1,8 @@
 package app.repository;
 
 import app.domain.Computer;
+import app.domain.ComputerStatus;
+import app.domain.ComputerType;
 
 import java.util.List;
 import java.util.Optional;
@@ -12,6 +14,7 @@ public interface ComputerRepository {
     Optional<Computer> findByIdForUpdate(Long id);
     List<Computer> findAll();
     List<Computer> findAllWithPlayer();
+    List<Computer> findFiltered(ComputerType type, ComputerStatus status, Double maxRate);
     List<Computer> findByOccupiedById(Long playerId);
     Optional<Computer> findByName(String name);
     Optional<Computer> findByIpAddress(String ipAddress);

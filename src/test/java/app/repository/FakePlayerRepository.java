@@ -1,10 +1,12 @@
 package app.repository;
 
 import app.domain.Player;
+import app.domain.PlayerType;
 
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -61,11 +63,32 @@ public class FakePlayerRepository implements PlayerRepository {
     }
 
     @Override
+    public List<Player> findFilteredWithComputers(PlayerType type, Boolean hasActiveComputers, String search) {
+        return filterPlayers(findAll(), type, hasActiveComputers, search);
+    }
+
+    @Override
+    public List<Player> findFilteredByOwnerIdWithComputers(Long ownerId, PlayerType type, Boolean hasActiveComputers, String search) {
+        return filterPlayers(findAllByOwnerIdWithComputers(ownerId), type, hasActiveComputers, search);
+    }
+
+    private List<Player> filterPlayers(List<Player> source, PlayerType type, Boolean hasActiveComputers, String search) {
+        String q = (search != null && !search.isBlank()) ? search.trim().toLowerCase(Locale.ROOT) : null;
+        return source.stream()
+                .filter(p -> type == null || p.getType() == type)
+                .filter(p -> hasActiveComputers == null || p.hasActiveComputers() == hasActiveComputers)
+                .filter(p -> q == null
+                        || p.getNickname().toLowerCase(Locale.ROOT).contains(q)
+                        || p.getPhone().toLowerCase(Locale.ROOT).contains(q))
+                .toList();
+    }
+
+    @Override
     public Optional<Player> findByPhone(String phone) {
         if (phone == null) return Optional.empty();
         String normalized = phone.trim();
         return players.values().stream()
-                .filter(p -> normalized.equalsIgnoreCase(p.getPhone()))
+                .filter(p -> normalized.equals(p.getPhone()))
                 .findFirst();
     }
 

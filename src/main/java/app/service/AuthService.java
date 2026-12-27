@@ -73,11 +73,28 @@ public class AuthService {
             throw new ValidationException("Роль пользователя обязательна (USER, ADMIN)");
         }
 
+        // Блокируем всех администраторов в детерминированном порядке по ID,
+        // чтобы параллельные снятия роли друг с друга не оставили систему без администратора.
+        List<UserAccount> admins = userRepository.findAllAdminsForUpdate().stream()
+                .filter(u -> u.getRole() == UserRole.ADMIN)
+                .toList();
+
+        boolean actorStillAdmin = admins.stream()
+                .anyMatch(a -> Objects.equals(a.getId(), actor.userId()));
+        if (!actorStillAdmin) {
+            throw new ForbiddenException("Учётная запись больше не обладает правами администратора");
+        }
+
         UserAccount user = userRepository.findById(userId)
                 .orElseThrow(() -> new NotFoundException("Пользователь", userId));
 
-        if (Objects.equals(user.getId(), actor.userId()) && newRole != UserRole.ADMIN) {
-            throw new ConflictException("Нельзя снять роль ADMIN с собственной учётной записи");
+        if (user.getRole() == UserRole.ADMIN && newRole != UserRole.ADMIN) {
+            if (Objects.equals(user.getId(), actor.userId())) {
+                throw new ConflictException("Нельзя снять роль ADMIN с собственной учётной записи");
+            }
+            if (admins.size() <= 1) {
+                throw new ConflictException("Нельзя снять роль ADMIN с последнего администратора в системе");
+            }
         }
 
         user.setRole(newRole);

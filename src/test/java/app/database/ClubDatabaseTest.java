@@ -5,6 +5,7 @@ import app.domain.Computer;
 import app.domain.ComputerStatus;
 import app.domain.ComputerType;
 import app.domain.ConflictException;
+import app.domain.ForbiddenException;
 import app.domain.NotFoundException;
 import app.domain.Player;
 import app.domain.PlayerType;
@@ -17,6 +18,7 @@ import app.repository.ComputerRepository;
 import app.repository.JpaPlayerRepository;
 import app.repository.PlayerRepository;
 import app.repository.UserRepository;
+import app.security.AdminBootstrap;
 import app.service.AuthService;
 import app.service.ClubService;
 import jakarta.persistence.EntityManagerFactory;
@@ -28,6 +30,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.config.BeanPostProcessor;
+import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -134,18 +137,13 @@ class ClubDatabaseTest {
         tx.execute(status -> {
             computerRepository.clear();
             playerRepository.clear();
-            for (UserAccount u : userRepository.findAll()) {
-                if (!"admin".equals(u.getUsername())) {
-                    userRepository.deleteById(u.getId());
-                }
-            }
+            userRepository.clear();
             return null;
         });
 
-        UserAccount admin = userRepository.findByUsername("admin")
-                .orElseGet(() -> userRepository.save(
-                        new UserAccount(null, "admin", passwordEncoder.encode("admin123"), UserRole.ADMIN)
-                ));
+        UserAccount admin = userRepository.save(
+                new UserAccount(null, "admin", passwordEncoder.encode("test-admin-pass"), UserRole.ADMIN)
+        );
         adminActor = admin.toActor();
     }
 
@@ -272,8 +270,8 @@ class ClubDatabaseTest {
     }
 
     @Test
-    @DisplayName("6. Обновление БД с V2 до V3 сохраняет накопленные данные и связывает их с владельцем")
-    void testFlywayUpgradeV2ToV3_preservesExistingDataAndAssignsOwner() throws Exception {
+    @DisplayName("6. Обновление БД с V2 до V3 сохраняет данные без жёстко зашитого админа и нормализует ключи уникальности")
+    void testFlywayUpgradeV2ToV3_preservesExistingDataWithoutHardcodedAdmin() throws Exception {
         String dbUrl = "jdbc:h2:mem:upgrade_test_" + UUID.randomUUID().toString().replace("-", "")
                 + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
 
@@ -300,37 +298,59 @@ class ClubDatabaseTest {
                 .load();
         flywayLatest.migrate();
 
-        // 4. Проверяем, что данные сохранились, админ создан, а старый игрок привязан к админу
+        // 4. Проверяем, что миграция не создаёт жёстко зашитого админа, а старые данные сохранены с owner_id = NULL
         try (Connection conn = DriverManager.getConnection(dbUrl, "sa", "")) {
-            Long adminId;
-            String adminHash;
-            try (PreparedStatement ps = conn.prepareStatement("SELECT id, password_hash, role FROM users WHERE username = 'admin'");
+            try (PreparedStatement ps = conn.prepareStatement("SELECT COUNT(*) FROM users");
                  ResultSet rs = ps.executeQuery()) {
-                assertTrue(rs.next(), "После V3 должна существовать учётная запись admin");
-                adminId = rs.getLong("id");
-                adminHash = rs.getString("password_hash");
-                assertEquals("ADMIN", rs.getString("role"));
-                assertTrue(passwordEncoder.matches("admin123", adminHash), "Пароль admin по умолчанию должен совпадать с хешем BCrypt");
+                assertTrue(rs.next());
+                assertEquals(0, rs.getLong(1), "Миграция V3 не должна создавать учётные записи с паролями из репозитория");
             }
 
             try (PreparedStatement ps = conn.prepareStatement(
-                    "SELECT nickname, phone, type, balance, owner_id FROM players WHERE nickname = 'LegacyGamer'");
+                    "SELECT nickname, nickname_normalized, phone, type, balance, owner_id FROM players WHERE nickname = 'LegacyGamer'");
                  ResultSet rs = ps.executeQuery()) {
                 assertTrue(rs.next(), "Ранее созданный игрок должен сохраниться после миграции V3");
+                assertEquals("legacygamer", rs.getString("nickname_normalized"));
                 assertEquals("+79990001111", rs.getString("phone"));
                 assertEquals("VIP", rs.getString("type"));
                 assertEquals(500.0, rs.getDouble("balance"));
-                assertEquals(adminId, rs.getLong("owner_id"));
+                assertNull(rs.getObject("owner_id"), "У ранее созданного профиля owner_id должен оставаться NULL до привязки админом");
             }
 
             try (PreparedStatement ps = conn.prepareStatement(
-                    "SELECT name, status, occupied_by_player_id FROM computers WHERE name = 'LEGACY-PC'");
+                    "SELECT name, name_normalized, status, occupied_by_player_id FROM computers WHERE name = 'LEGACY-PC'");
                  ResultSet rs = ps.executeQuery()) {
                 assertTrue(rs.next(), "Ранее созданный компьютер должен сохраниться после миграции V3");
+                assertEquals("legacy-pc", rs.getString("name_normalized"));
                 assertEquals("OCCUPIED", rs.getString("status"));
                 assertTrue(rs.getLong("occupied_by_player_id") > 0);
             }
         }
+
+        // 5. Проверяем, что AdminBootstrap создаёт первичного администратора из конфигурации только при отсутствии админов
+        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        tx.execute(status -> {
+            userRepository.clear();
+            return null;
+        });
+
+        AdminBootstrap bootstrap = new AdminBootstrap(userRepository, passwordEncoder, "init_admin", "StrongPass123!");
+        tx.execute(status -> {
+            bootstrap.run(new DefaultApplicationArguments());
+            return null;
+        });
+        UserAccount createdAdmin = userRepository.findByUsername("init_admin").orElseThrow();
+        assertEquals(UserRole.ADMIN, createdAdmin.getRole());
+        assertTrue(passwordEncoder.matches("StrongPass123!", createdAdmin.getPasswordHash()));
+
+        // Повторный запуск (даже с другим логином) не создаёт второго администратора, пока в системе уже есть ADMIN
+        AdminBootstrap secondBootstrap = new AdminBootstrap(userRepository, passwordEncoder, "another_admin", "OtherPass123!");
+        tx.execute(status -> {
+            secondBootstrap.run(new DefaultApplicationArguments());
+            return null;
+        });
+        assertEquals(1, userRepository.count());
+        assertTrue(userRepository.findByUsername("another_admin").isEmpty());
     }
 
     @Test
@@ -579,5 +599,177 @@ class ClubDatabaseTest {
         assertEquals(2, conflicts.get());
         assertEquals(p1.id(), clubService.getComputer(pc1.id(), adminActor).occupiedByPlayerId());
         assertEquals(p2.id(), clubService.getComputer(pc2.id(), adminActor).occupiedByPlayerId());
+    }
+
+    @Test
+    @DisplayName("12. Конкурентный доступ: два администратора одновременно снимают роль друг с друга — один остаётся ADMIN")
+    void testConcurrentMutualAdminDemotion_atLeastOneAdminRemains() throws Exception {
+        UserResponse secondUser = authService.register("admin_two", "password123");
+        authService.updateUserRole(secondUser.id(), UserRole.ADMIN, adminActor);
+        Actor admin2Actor = new Actor(secondUser.id(), secondUser.username(), UserRole.ADMIN);
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        AtomicInteger successes = new AtomicInteger();
+        AtomicInteger rejected = new AtomicInteger();
+
+        Future<?> f1 = pool.submit(() -> {
+            ready.countDown();
+            start.await(5, TimeUnit.SECONDS);
+            try {
+                authService.updateUserRole(admin2Actor.userId(), UserRole.USER, adminActor);
+                successes.incrementAndGet();
+            } catch (ConflictException | ForbiddenException | ConcurrencyFailureException e) {
+                rejected.incrementAndGet();
+            }
+            return null;
+        });
+
+        Future<?> f2 = pool.submit(() -> {
+            ready.countDown();
+            start.await(5, TimeUnit.SECONDS);
+            try {
+                authService.updateUserRole(adminActor.userId(), UserRole.USER, admin2Actor);
+                successes.incrementAndGet();
+            } catch (ConflictException | ForbiddenException | ConcurrencyFailureException e) {
+                rejected.incrementAndGet();
+            }
+            return null;
+        });
+
+        assertTrue(ready.await(5, TimeUnit.SECONDS));
+        start.countDown();
+        f1.get(10, TimeUnit.SECONDS);
+        f2.get(10, TimeUnit.SECONDS);
+        pool.shutdown();
+
+        assertEquals(1, successes.get(), "Должен успешно выполниться ровно один запрос на снятие роли");
+        assertEquals(1, rejected.get(), "Второй запрос должен быть отклонён");
+
+        long remainingAdmins = userRepository.findAll().stream()
+                .filter(u -> u.getRole() == UserRole.ADMIN)
+                .count();
+        assertEquals(1, remainingAdmins, "В системе должен остаться ровно один администратор");
+    }
+
+    @Test
+    @DisplayName("13. Конкурентный доступ: одновременное создание игроков Foobar и foobar (и ПК в разном регистре) — создаётся ровно один")
+    void testConcurrentCreatePlayersDifferentCase_onlyOneSucceeds() throws Exception {
+        String[] variants = {"Foobar", "foobar", "FOOBAR", "FooBar"};
+        int threads = variants.length;
+        List<Actor> actors = new ArrayList<>();
+        for (int i = 0; i < threads; i++) {
+            UserResponse u = authService.register("case_user_" + i, "password123");
+            actors.add(new Actor(u.id(), u.username(), u.role()));
+        }
+
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        CountDownLatch ready = new CountDownLatch(threads);
+        CountDownLatch start = new CountDownLatch(1);
+        AtomicInteger successes = new AtomicInteger();
+        AtomicInteger conflicts = new AtomicInteger();
+        List<Future<?>> futures = new ArrayList<>();
+
+        for (int i = 0; i < threads; i++) {
+            final int idx = i;
+            futures.add(pool.submit(() -> {
+                ready.countDown();
+                start.await(5, TimeUnit.SECONDS);
+                try {
+                    clubService.createPlayer(variants[idx], "+7999666000" + idx, PlayerType.REGULAR, actors.get(idx));
+                    successes.incrementAndGet();
+                } catch (ConflictException | DataIntegrityViolationException e) {
+                    conflicts.incrementAndGet();
+                }
+                return null;
+            }));
+        }
+
+        assertTrue(ready.await(5, TimeUnit.SECONDS));
+        start.countDown();
+        for (Future<?> f : futures) {
+            f.get(10, TimeUnit.SECONDS);
+        }
+
+        assertEquals(1, successes.get(), "При одновременном создании Foobar/foobar должен создаться ровно один игрок");
+        assertEquals(threads - 1, conflicts.get());
+        assertEquals(1, playerRepository.count());
+
+        // То же самое для имён компьютеров в разном регистре
+        String[] pcVariants = {"Arena-PC", "arena-pc", "ARENA-PC"};
+        CountDownLatch pcReady = new CountDownLatch(pcVariants.length);
+        CountDownLatch pcStart = new CountDownLatch(1);
+        AtomicInteger pcSuccesses = new AtomicInteger();
+        AtomicInteger pcConflicts = new AtomicInteger();
+        List<Future<?>> pcFutures = new ArrayList<>();
+
+        for (int i = 0; i < pcVariants.length; i++) {
+            final int idx = i;
+            pcFutures.add(pool.submit(() -> {
+                pcReady.countDown();
+                pcStart.await(5, TimeUnit.SECONDS);
+                try {
+                    clubService.createComputer(pcVariants[idx], ComputerType.STANDARD, 100.0, adminActor);
+                    pcSuccesses.incrementAndGet();
+                } catch (ConflictException | DataIntegrityViolationException e) {
+                    pcConflicts.incrementAndGet();
+                }
+                return null;
+            }));
+        }
+
+        assertTrue(pcReady.await(5, TimeUnit.SECONDS));
+        pcStart.countDown();
+        for (Future<?> f : pcFutures) {
+            f.get(10, TimeUnit.SECONDS);
+        }
+        pool.shutdown();
+
+        assertEquals(1, pcSuccesses.get());
+        assertEquals(pcVariants.length - 1, pcConflicts.get());
+        assertEquals(1, computerRepository.count());
+    }
+
+    @Test
+    @DisplayName("14. Фильтрация свободных компьютеров выполняется в БД без загрузки игроков и владельцев")
+    void testFilterAvailableComputers_filtersInDatabaseWithoutLoadingPlayers() {
+        UserAccount adminEntity = userRepository.findByUsername("admin").orElseThrow();
+
+        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        tx.execute(status -> {
+            for (int i = 1; i <= 10; i++) {
+                Player p = new Player(null, "BusyPlayer_" + i, "+7999111" + String.format("%04d", i), PlayerType.REGULAR, adminEntity);
+                playerRepository.save(p);
+
+                Computer occupied = new Computer(null, "STD-BUSY-" + i, ComputerType.STANDARD, 100.0, "10.1.0." + i, "Spec");
+                occupied.setStatus(ComputerStatus.OCCUPIED);
+                occupied.setOccupiedBy(p);
+                computerRepository.save(occupied);
+
+                Computer freeStd = new Computer(null, "STD-FREE-" + i, ComputerType.STANDARD, 120.0, "10.2.0." + i, "Spec");
+                computerRepository.save(freeStd);
+
+                Computer freeVip = new Computer(null, "VIP-FREE-" + i, ComputerType.VIP, 300.0, "10.3.0." + i, "VIP Spec");
+                computerRepository.save(freeVip);
+            }
+            return null;
+        });
+
+        statistics.clear();
+        List<ComputerResponse> freeStandard = clubService.getComputers(
+                ComputerType.STANDARD, ComputerStatus.AVAILABLE, 150.0, adminActor);
+
+        assertEquals(10, freeStandard.size());
+        assertTrue(freeStandard.stream().allMatch(c -> c.type() == ComputerType.STANDARD && c.status() == ComputerStatus.AVAILABLE));
+        assertEquals(1, statistics.getPrepareStatementCount(), "Ожидался 1 SQL-запрос с фильтрацией в БД");
+        assertEquals(10, statistics.getEntityLoadCount(),
+                "При выборке свободных ПК должны загружаться только 10 сущностей Computer (без Player и UserAccount)");
+
+        // Фильтрация игроков в БД (по типу, наличию активных ПК и поиску)
+        statistics.clear();
+        List<PlayerResponse> filteredPlayers = clubService.getPlayers(PlayerType.REGULAR, true, "busyplayer_1", adminActor);
+        assertEquals(2, filteredPlayers.size()); // BusyPlayer_1 и BusyPlayer_10
+        assertEquals(1, statistics.getPrepareStatementCount());
     }
 }

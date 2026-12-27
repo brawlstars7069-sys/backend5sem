@@ -51,7 +51,7 @@ public class PlayerController {
     public PlayerResponse updatePlayer(@PathVariable Long id,
                                        @Valid @RequestBody PlayerDto dto,
                                        @AuthenticationPrincipal ClubUserDetails principal) {
-        return clubService.updatePlayer(id, dto.nickname(), dto.phone(), dto.type(), principal.toActor());
+        return clubService.updatePlayer(id, dto.nickname(), dto.phone(), dto.type(), dto.ownerId(), principal.toActor());
     }
 
     @DeleteMapping("/{id}")

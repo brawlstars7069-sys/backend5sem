@@ -2,7 +2,9 @@
 set -u
 
 BASE_URL="${BASE_URL:-http://localhost:8080}"
-ADMIN_AUTH="admin:admin123"
+ADMIN_USER="${ADMIN_USER:-admin}"
+ADMIN_PASS="${ADMIN_PASS:?Укажите пароль администратора: ADMIN_PASS=... ./requests.sh}"
+ADMIN_AUTH="${ADMIN_USER}:${ADMIN_PASS}"
 SUFFIX="$(date +%s)"
 ALICE_USER="alice_${SUFFIX}"
 ALICE_PASS="alice123"
@@ -35,7 +37,7 @@ echo -e "\n\n--- 1.5 GET /api/players без авторизации (401 Unautho
 curl -i -s "$BASE_URL/api/players"
 
 echo -e "\n\n--- 1.6 GET /api/auth/me с неверным паролем (401 Unauthorized) ---"
-curl -i -s -u "admin:wrongpass" "$BASE_URL/api/auth/me"
+curl -i -s -u "${ADMIN_USER}:wrongpass" "$BASE_URL/api/auth/me"
 
 
 echo -e "\n\n=== 2. РЕГИСТРАЦИЯ ПОЛЬЗОВАТЕЛЕЙ И ВХОД ==="
@@ -80,21 +82,26 @@ curl -i -s -u "${ALICE_USER}:${ALICE_PASS}" -X PATCH "$BASE_URL/api/admin/users/
 echo -e "\n\n--- 3.4 ADMIN просматривает список пользователей (200 OK) ---"
 curl -i -s -u "$ADMIN_AUTH" "$BASE_URL/api/admin/users"
 
-echo -e "\n\n--- 3.5 ADMIN создаёт 3 компьютера: 2 STANDARD и 1 VIP (201 Created) ---"
+echo -e "\n\n--- 3.5 ADMIN создаёт 3 компьютера с IP-адресами и характеристиками (201 Created) ---"
+OCTET=$(( (SUFFIX % 200) + 10 ))
 PC1_JSON=$(curl -s -u "$ADMIN_AUTH" -X POST "$BASE_URL/api/computers" -H "Content-Type: application/json" \
-  -d "{\"name\":\"STD-A-${SUFFIX}\",\"type\":\"STANDARD\",\"hourlyRate\":120.0}")
+  -d "{\"name\":\"STD-A-${SUFFIX}\",\"type\":\"STANDARD\",\"hourlyRate\":120.0,\"ipAddress\":\"10.10.1.${OCTET}\",\"specs\":\"RTX 4060, 144Hz, Core i5\"}")
 echo "PC1: $PC1_JSON"
 PC1_ID=$(extract_id "$PC1_JSON")
 
 PC2_JSON=$(curl -s -u "$ADMIN_AUTH" -X POST "$BASE_URL/api/computers" -H "Content-Type: application/json" \
-  -d "{\"name\":\"STD-B-${SUFFIX}\",\"type\":\"STANDARD\",\"hourlyRate\":130.0}")
+  -d "{\"name\":\"STD-B-${SUFFIX}\",\"type\":\"STANDARD\",\"hourlyRate\":130.0,\"ipAddress\":\"10.10.2.${OCTET}\",\"specs\":\"RTX 4070, 165Hz, Core i7\"}")
 echo "PC2: $PC2_JSON"
 PC2_ID=$(extract_id "$PC2_JSON")
 
 PCVIP_JSON=$(curl -s -u "$ADMIN_AUTH" -X POST "$BASE_URL/api/computers" -H "Content-Type: application/json" \
-  -d "{\"name\":\"VIP-A-${SUFFIX}\",\"type\":\"VIP\",\"hourlyRate\":300.0}")
+  -d "{\"name\":\"VIP-A-${SUFFIX}\",\"type\":\"VIP\",\"hourlyRate\":300.0,\"ipAddress\":\"10.10.3.${OCTET}\",\"specs\":\"RTX 4090, 240Hz, Core i9\"}")
 echo "PCVIP: $PCVIP_JSON"
 PCVIP_ID=$(extract_id "$PCVIP_JSON")
+
+echo -e "\n--- 3.5.1 ADMIN обновляет IP-адрес и характеристики PC1 (200 OK) ---"
+curl -i -s -u "$ADMIN_AUTH" -X PUT "$BASE_URL/api/computers/${PC1_ID}" -H "Content-Type: application/json" \
+  -d "{\"name\":\"STD-A-${SUFFIX}\",\"type\":\"STANDARD\",\"hourlyRate\":125.0,\"ipAddress\":\"10.10.4.${OCTET}\",\"specs\":\"RTX 4060 Ti, 165Hz, Core i5\"}"
 
 echo -e "\n--- 3.6 USER пытается отправить компьютер на ТО (403 Forbidden) ---"
 curl -i -s -u "${ALICE_USER}:${ALICE_PASS}" -X POST "$BASE_URL/api/computers/${PC2_ID}/maintenance"

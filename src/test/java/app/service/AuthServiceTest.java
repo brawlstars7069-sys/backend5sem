@@ -97,4 +97,24 @@ class AuthServiceTest {
         assertThrows(NotFoundException.class,
                 () -> authService.updateUserRole(999L, UserRole.ADMIN, adminActor));
     }
+
+    @Test
+    @DisplayName("Защита от потери последнего администратора и повторных действий уже разжалованного админа")
+    void updateUserRole_lastAdminAndDemotedActorProtection() {
+        UserResponse promoted = authService.updateUserRole(userActor.userId(), UserRole.ADMIN, adminActor);
+        Actor secondAdminActor = new Actor(promoted.id(), promoted.username(), UserRole.ADMIN);
+
+        // Первый админ снимает роль со второго — остаётся 1 админ
+        UserResponse demoted = authService.updateUserRole(secondAdminActor.userId(), UserRole.USER, adminActor);
+        assertEquals(UserRole.USER, demoted.role());
+
+        // Второй админ со старым Actor больше не может снять роль с первого
+        assertThrows(ForbiddenException.class,
+                () -> authService.updateUserRole(adminActor.userId(), UserRole.USER, secondAdminActor));
+        assertEquals(UserRole.ADMIN, userRepository.findById(adminActor.userId()).orElseThrow().getRole());
+
+        // Последнего администратора нельзя разжаловать
+        assertThrows(ConflictException.class,
+                () -> authService.updateUserRole(adminActor.userId(), UserRole.USER, adminActor));
+    }
 }

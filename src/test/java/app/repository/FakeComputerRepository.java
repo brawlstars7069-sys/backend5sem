@@ -1,8 +1,9 @@
 package app.repository;
 
 import app.domain.Computer;
+import app.domain.ComputerStatus;
+import app.domain.ComputerType;
 
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -50,6 +51,16 @@ public class FakeComputerRepository implements ComputerRepository {
     @Override
     public List<Computer> findAllWithPlayer() {
         return findAll();
+    }
+
+    @Override
+    public List<Computer> findFiltered(ComputerType type, ComputerStatus status, Double maxRate) {
+        return computers.values().stream()
+                .filter(c -> type == null || c.getType() == type)
+                .filter(c -> status == null || c.getStatus() == status)
+                .filter(c -> maxRate == null || c.getHourlyRate() <= maxRate)
+                .sorted(Comparator.comparing(Computer::getId))
+                .toList();
     }
 
     @Override

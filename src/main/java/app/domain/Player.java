@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -19,6 +20,9 @@ public class Player {
     @Column(nullable = false, unique = true, length = 100)
     private String nickname;
 
+    @Column(name = "nickname_normalized", nullable = false, unique = true, length = 100)
+    private String nicknameNormalized;
+
     @Column(nullable = false, unique = true, length = 50)
     private String phone;
 
@@ -30,7 +34,7 @@ public class Player {
     private double balance = 0.0;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "owner_id", nullable = false)
+    @JoinColumn(name = "owner_id")
     private UserAccount owner;
 
     @OneToMany(mappedBy = "occupiedBy", fetch = FetchType.LAZY)
@@ -41,7 +45,7 @@ public class Player {
 
     public Player(Long id, String nickname, String phone, PlayerType type, UserAccount owner) {
         this.id = id;
-        this.nickname = nickname;
+        setNickname(nickname);
         this.phone = phone;
         this.type = type;
         this.balance = 0.0;
@@ -62,6 +66,11 @@ public class Player {
 
     public void setNickname(String nickname) {
         this.nickname = nickname;
+        this.nicknameNormalized = normalize(nickname);
+    }
+
+    public String getNicknameNormalized() {
+        return nicknameNormalized;
     }
 
     public String getPhone() {
@@ -153,6 +162,10 @@ public class Player {
 
     public double getDiscountPercent() {
         return type.getDiscountPercent();
+    }
+
+    private static String normalize(String value) {
+        return value != null ? value.trim().toLowerCase(Locale.ROOT) : null;
     }
 
     @Override

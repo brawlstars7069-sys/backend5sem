@@ -49,15 +49,17 @@ public class ClubService {
     public ComputerResponse createComputer(String name, ComputerType type, Double hourlyRate,
                                            String ipAddress, String specs, Actor actor) {
         requireAdmin(actor);
-        validateComputer(name, type, hourlyRate);
+        String normalizedIp = normalizeOptional(ipAddress);
+        String normalizedSpecs = normalizeOptional(specs);
+        validateComputer(name, type, hourlyRate, normalizedIp, normalizedSpecs);
+
         if (computerRepository.findByName(name).isPresent()) {
             throw new ConflictException("Компьютер с именем '" + name.trim() + "' уже существует в Zombie Playa");
         }
-        String normalizedIp = (ipAddress != null && !ipAddress.isBlank()) ? ipAddress.trim() : null;
         if (normalizedIp != null && computerRepository.findByIpAddress(normalizedIp).isPresent()) {
             throw new ConflictException("Компьютер с IP-адресом '" + normalizedIp + "' уже существует в Zombie Playa");
         }
-        Computer computer = new Computer(null, name.trim(), type, hourlyRate, normalizedIp, specs);
+        Computer computer = new Computer(null, name.trim(), type, hourlyRate, normalizedIp, normalizedSpecs);
         Computer saved = computerRepository.save(computer);
         return ComputerResponse.from(saved, actor);
     }
@@ -74,21 +76,27 @@ public class ClubService {
 
     public List<ComputerResponse> getComputers(ComputerType type, ComputerStatus status, Double maxRate, Actor actor) {
         requireActor(actor);
-        return computerRepository.findAllWithPlayer().stream()
-                .filter(c -> type == null || c.getType() == type)
-                .filter(c -> status == null || c.getStatus() == status)
-                .filter(c -> maxRate == null || c.getHourlyRate() <= maxRate)
+        return computerRepository.findFiltered(type, status, maxRate).stream()
                 .map(c -> ComputerResponse.from(c, actor))
                 .toList();
     }
 
     @Transactional(rollbackFor = Exception.class)
     public ComputerResponse updateComputer(Long id, String name, ComputerType type, Double hourlyRate, Actor actor) {
+        return updateComputer(id, name, type, hourlyRate, null, null, actor);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public ComputerResponse updateComputer(Long id, String name, ComputerType type, Double hourlyRate,
+                                           String ipAddress, String specs, Actor actor) {
         requireAdmin(actor);
         if (id == null) {
             throw new ValidationException("Идентификатор компьютера обязателен");
         }
-        validateComputer(name, type, hourlyRate);
+        String normalizedIp = normalizeOptional(ipAddress);
+        String normalizedSpecs = normalizeOptional(specs);
+        validateComputer(name, type, hourlyRate, normalizedIp, normalizedSpecs);
+
         Computer pc = findComputerForUpdateOrThrow(id);
 
         if (pc.getStatus() == ComputerStatus.OCCUPIED && pc.getType() != type) {
@@ -98,10 +106,16 @@ public class ClubService {
         if (!pc.getName().equalsIgnoreCase(name.trim()) && computerRepository.findByName(name).isPresent()) {
             throw new ConflictException("Компьютер с именем '" + name.trim() + "' уже существует");
         }
+        if (normalizedIp != null && !Objects.equals(pc.getIpAddress(), normalizedIp)
+                && computerRepository.findByIpAddress(normalizedIp).isPresent()) {
+            throw new ConflictException("Компьютер с IP-адресом '" + normalizedIp + "' уже существует");
+        }
 
         pc.setName(name.trim());
         pc.setType(type);
         pc.setHourlyRate(hourlyRate);
+        pc.setIpAddress(normalizedIp);
+        pc.setSpecs(normalizedSpecs);
         return ComputerResponse.from(computerRepository.save(pc), actor);
     }
 
@@ -321,19 +335,21 @@ public class ClubService {
     public List<PlayerResponse> getPlayers(PlayerType type, Boolean hasActiveComputers, String search, Actor actor) {
         requireActor(actor);
         List<Player> players = actor.isAdmin()
-                ? playerRepository.findAllWithComputers()
-                : playerRepository.findAllByOwnerIdWithComputers(actor.userId());
+                ? playerRepository.findFilteredWithComputers(type, hasActiveComputers, search)
+                : playerRepository.findFilteredByOwnerIdWithComputers(actor.userId(), type, hasActiveComputers, search);
 
         return players.stream()
-                .filter(p -> type == null || p.getType() == type)
-                .filter(p -> hasActiveComputers == null || p.hasActiveComputers() == hasActiveComputers)
-                .filter(p -> search == null || searchMatches(p, search))
                 .map(PlayerResponse::from)
                 .toList();
     }
 
     @Transactional(rollbackFor = Exception.class)
     public PlayerResponse updatePlayer(Long id, String nickname, String phone, PlayerType type, Actor actor) {
+        return updatePlayer(id, nickname, phone, type, null, actor);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public PlayerResponse updatePlayer(Long id, String nickname, String phone, PlayerType type, Long ownerId, Actor actor) {
         requireActor(actor);
         if (id == null) {
             throw new ValidationException("Идентификатор игрока обязателен");
@@ -346,11 +362,14 @@ public class ClubService {
         if (!actor.isAdmin() && player.getType() != type && type == PlayerType.VIP) {
             throw new ForbiddenException("Только администратор может повысить статус игрока до VIP");
         }
+        if (!actor.isAdmin() && ownerId != null && !Objects.equals(ownerId, actor.userId())) {
+            throw new ForbiddenException("Нельзя передать профиль игрока другому пользователю");
+        }
 
         if (!player.getNickname().equalsIgnoreCase(nickname.trim()) && playerRepository.findByNickname(nickname).isPresent()) {
             throw new ConflictException("Игрок с никнеймом '" + nickname.trim() + "' уже зарегистрирован");
         }
-        if (!player.getPhone().equalsIgnoreCase(phone.trim()) && playerRepository.findByPhone(phone).isPresent()) {
+        if (!player.getPhone().equals(phone.trim()) && playerRepository.findByPhone(phone).isPresent()) {
             throw new ConflictException("Игрок с телефоном '" + phone.trim() + "' уже зарегистрирован");
         }
 
@@ -365,6 +384,12 @@ public class ClubService {
                     throw new ConflictException("Нельзя перевести игрока в REGULAR: он сейчас занимает VIP-компьютер");
                 }
             }
+        }
+
+        if (actor.isAdmin() && ownerId != null) {
+            UserAccount newOwner = userRepository.findById(ownerId)
+                    .orElseThrow(() -> new NotFoundException("Пользователь", ownerId));
+            player.setOwner(newOwner);
         }
 
         player.setNickname(nickname.trim());
@@ -406,7 +431,7 @@ public class ClubService {
         if (actor.isAdmin()) {
             return;
         }
-        if (!Objects.equals(player.getOwnerId(), actor.userId())) {
+        if (player.getOwnerId() == null || !Objects.equals(player.getOwnerId(), actor.userId())) {
             throw new ForbiddenException("Нет доступа к профилю игрока другого пользователя");
         }
     }
@@ -425,11 +450,17 @@ public class ClubService {
 
     // --- Валидация ---
 
-    private void validateComputer(String name, ComputerType type, Double rate) {
+    private void validateComputer(String name, ComputerType type, Double rate, String ipAddress, String specs) {
         if (name == null || name.isBlank()) throw new ValidationException("Имя компьютера обязательно");
         if (name.trim().length() > 100) throw new ValidationException("Имя компьютера не должно превышать 100 символов");
         if (type == null) throw new ValidationException("Тип компьютера обязателен (STANDARD, VIP)");
         if (rate == null || rate <= 0) throw new ValidationException("Почасовой тариф должен быть > 0");
+        if (ipAddress != null && ipAddress.length() > 45) {
+            throw new ValidationException("IP-адрес не должен превышать 45 символов");
+        }
+        if (specs != null && specs.length() > 255) {
+            throw new ValidationException("Характеристики не должны превышать 255 символов");
+        }
     }
 
     private void validatePlayer(String nick, String phone, PlayerType type) {
@@ -440,8 +471,7 @@ public class ClubService {
         if (type == null) throw new ValidationException("Тип игрока обязателен (REGULAR, VIP)");
     }
 
-    private boolean searchMatches(Player p, String query) {
-        String q = query.trim().toLowerCase();
-        return p.getNickname().toLowerCase().contains(q) || p.getPhone().contains(q);
+    private String normalizeOptional(String value) {
+        return (value != null && !value.isBlank()) ? value.trim() : null;
     }
 }

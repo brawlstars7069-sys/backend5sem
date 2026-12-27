@@ -2,6 +2,7 @@ package app.domain;
 
 import jakarta.persistence.*;
 
+import java.util.Locale;
 import java.util.Objects;
 
 @Entity
@@ -14,6 +15,9 @@ public class Computer {
 
     @Column(nullable = false, unique = true, length = 100)
     private String name;
+
+    @Column(name = "name_normalized", nullable = false, unique = true, length = 100)
+    private String nameNormalized;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
@@ -45,7 +49,7 @@ public class Computer {
 
     public Computer(Long id, String name, ComputerType type, double hourlyRate, String ipAddress, String specs) {
         this.id = id;
-        this.name = name;
+        setName(name);
         this.type = type;
         this.hourlyRate = hourlyRate;
         this.status = ComputerStatus.AVAILABLE;
@@ -67,6 +71,11 @@ public class Computer {
 
     public void setName(String name) {
         this.name = name;
+        this.nameNormalized = normalize(name);
+    }
+
+    public String getNameNormalized() {
+        return nameNormalized;
     }
 
     public ComputerType getType() {
@@ -119,6 +128,10 @@ public class Computer {
 
     public void setSpecs(String specs) {
         this.specs = specs;
+    }
+
+    private static String normalize(String value) {
+        return value != null ? value.trim().toLowerCase(Locale.ROOT) : null;
     }
 
     @Override
